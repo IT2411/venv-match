@@ -23,6 +23,7 @@ from venv_match.exceptions import (
 )
 from venv_match.schema import (
     CURRENT_SCHEMA_VERSION,
+    EXTENSIONS_SCHEMA_VERSION,
     MAX_SNAPSHOT_BYTES,
     deserialize_snapshot_json,
     serialize_snapshot_dict,
@@ -104,6 +105,11 @@ class Snapshot:
     @property
     def sections(self) -> dict[str, Any]:
         return copy.deepcopy(self._data["sections"])
+
+    @property
+    def extensions(self) -> dict[str, dict[str, Any]]:
+        """Return a deep copy of namespaced extensions (empty dict for schema 1.0)."""
+        return copy.deepcopy(self._data.get("extensions", {}))
 
     @property
     def collection(self) -> dict[str, Any]:
@@ -236,8 +242,13 @@ def capture(config: CaptureConfig | None = None) -> Snapshot:
                 }
             )
 
+    has_extensions = bool(cfg.extensions)
+    schema_version = (
+        EXTENSIONS_SCHEMA_VERSION if has_extensions else CURRENT_SCHEMA_VERSION
+    )
+
     raw_snapshot: dict[str, Any] = {
-        "schema_version": CURRENT_SCHEMA_VERSION,
+        "schema_version": schema_version,
         "venv_match_version": PACKAGE_VERSION,
         "captured_at": _utc_now_iso(),
         "sections": sections,
@@ -246,4 +257,7 @@ def capture(config: CaptureConfig | None = None) -> Snapshot:
             "errors": errors,
         },
     }
+    if has_extensions and cfg.extensions is not None:
+        raw_snapshot["extensions"] = copy.deepcopy(dict(cfg.extensions))
+
     return Snapshot(raw_snapshot)

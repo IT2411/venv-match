@@ -29,6 +29,19 @@ def _sanitize_env_entry(
     return sanitized
 
 
+def redact_extension_payload(value: Any, *, key_name: str | None = None) -> Any:
+    """Recursively redact values under secret-like keys inside extension payloads."""
+    if key_name is not None and is_secret_variable_name(key_name):
+        if value is not None:
+            return REDACTED_PLACEHOLDER
+        return None
+    if isinstance(value, dict):
+        return {k: redact_extension_payload(v, key_name=k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [redact_extension_payload(item) for item in value]
+    return copy.deepcopy(value)
+
+
 def _sanitize_difference_dict(
     diff_dict: dict[str, Any],
     *,
@@ -48,6 +61,12 @@ def _sanitize_difference_dict(
             out.get("current"),
             redact_all_values=redact_all_env_values,
         )
+    elif path.startswith("extensions."):
+        leaf_key = path.rsplit(".", 1)[-1]
+        out["baseline"] = redact_extension_payload(
+            out.get("baseline"), key_name=leaf_key
+        )
+        out["current"] = redact_extension_payload(out.get("current"), key_name=leaf_key)
     return out
 
 
@@ -92,6 +111,9 @@ def _format_value_for_text(
         if "value" in sanitized and sanitized["value"] is not None:
             return f"present (value={json.dumps(sanitized['value'])})"
         return "present"
+    if diff.path.startswith("extensions."):
+        leaf_key = diff.path.rsplit(".", 1)[-1]
+        side_value = redact_extension_payload(side_value, key_name=leaf_key)
     if side_value is None:
         return "<none>"
     if isinstance(side_value, str):
@@ -113,7 +135,8 @@ def format_comparison_text(
 
     if report.ignored_paths:
         lines.append(
-            f"Ignored paths ({len(report.ignored_paths)}): {', '.join(report.ignored_paths)}"
+            f"Ignored paths ({len(report.ignored_paths)}): "
+            f"{', '.join(report.ignored_paths)}"
         )
 
     if report.diagnostics:
@@ -208,6 +231,8 @@ def format_inspection_text(
                 f"  Locale:         {rt.get('locale')}",
             ]
         )
+        if "capture_mode" in rt:
+            lines.append(f"  Capture mode:   {rt.get('capture_mode')}")
 
     if "environment" in sections:
         env = sections["environment"]
@@ -225,5 +250,13 @@ def format_inspection_text(
             else:
                 status = "present"
             lines.append(f"  - {var_name}: {status}")
+
+    extensions = snapshot.extensions
+    if extensions:
+        lines.append("")
+        lines.append(f"Extensions ({len(extensions)} namespace(s)):")
+        for namespace, payload in extensions.items():
+            redacted = redact_extension_payload(payload)
+            lines.append(f"  - {namespace}: {json.dumps(redacted, sort_keys=True)}")
 
     return "\n".join(lines) + "\n"

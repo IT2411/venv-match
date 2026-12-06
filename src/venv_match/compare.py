@@ -12,7 +12,11 @@ from venv_match.rules import (
     build_diagnostics_for_differences,
     classify_difference,
 )
-from venv_match.schema import KNOWN_SECTIONS, normalize_package_name
+from venv_match.schema import (
+    EXTENSION_NAMESPACE_RE,
+    KNOWN_SECTIONS,
+    normalize_package_name,
+)
 from venv_match.snapshot import Snapshot
 
 CHANGE_TYPES: frozenset[str] = frozenset({"added", "removed", "changed", "unknown"})
@@ -135,13 +139,30 @@ class ComparisonReport:
 
 
 def _validate_and_normalize_ignore_path(raw_ignore: str) -> str:
-    """Validate that an ignore path targets a known section or field path."""
+    """Validate that an ignore path targets a known section or valid extension path."""
     if not isinstance(raw_ignore, str) or not raw_ignore.strip():
         raise InvalidIgnorePathError("Ignore paths must be non-empty strings.")
     cleaned = raw_ignore.strip()
     parts = cleaned.split(".")
+
+    if parts[0] == "extensions":
+        if len(parts) == 1:
+            return "extensions"
+        if not EXTENSION_NAMESPACE_RE.match(parts[1]):
+            raise InvalidIgnorePathError(
+                f"Invalid extension ignore path '{cleaned}'. "
+                "Extension namespace must match '^[a-z][a-z0-9_]{1,63}$'."
+            )
+        if any(not p.strip() for p in parts[2:]):
+            raise InvalidIgnorePathError(
+                f"Invalid extension ignore path '{cleaned}': empty path segment."
+            )
+        return cleaned
+
     if len(parts) < 2 or parts[0] != "sections" or parts[1] not in KNOWN_SECTIONS:
-        valid_prefixes = ", ".join(f"sections.{s}" for s in KNOWN_SECTIONS)
+        valid_prefixes = ", ".join(
+            [*(f"sections.{s}" for s in KNOWN_SECTIONS), "extensions"]
+        )
         raise InvalidIgnorePathError(
             f"Invalid ignore path '{cleaned}'. Ignore paths must start with one of: {valid_prefixes}."
         )
@@ -149,6 +170,17 @@ def _validate_and_normalize_ignore_path(raw_ignore: str) -> str:
         pkg_part = ".".join(parts[2:])
         cleaned = f"sections.packages.{normalize_package_name(pkg_part)}"
     return cleaned
+
+
+def _is_path_ignored(path: str, ignored: set[str]) -> bool:
+    """Return True if path or any ancestor prefix of path is in ignored."""
+    if path in ignored:
+        return True
+    parts = path.split(".")
+    for i in range(1, len(parts)):
+        if ".".join(parts[:i]) in ignored:
+            return True
+    return False
 
 
 def _make_difference(
@@ -182,7 +214,7 @@ def _compare_keyed_mapping(
     all_keys = sorted(set(base_map.keys()) | set(curr_map.keys()))
     for key in all_keys:
         path = f"{prefix}.{key}"
-        if path in ignored:
+        if _is_path_ignored(path, ignored):
             continue
         in_base = key in base_map
         in_curr = key in curr_map
@@ -223,7 +255,7 @@ def _compare_environment_section(
     all_vars = sorted(set(base_env.keys()) | set(curr_env.keys()))
     for var_name in all_vars:
         path = f"sections.environment.{var_name}"
-        if path in ignored:
+        if _is_path_ignored(path, ignored):
             continue
         in_base = var_name in base_env
         in_curr = var_name in curr_env
@@ -272,6 +304,80 @@ def _compare_environment_section(
     return diffs
 
 
+def _compare_nested_extension_objects(
+    prefix: str,
+    base_obj: dict[str, Any],
+    curr_obj: dict[str, Any],
+    ignored: set[str],
+) -> list[Difference]:
+    """Recursively and deterministically compare two extension dictionaries."""
+    diffs: list[Difference] = []
+    all_keys = sorted(set(base_obj.keys()) | set(curr_obj.keys()))
+    for key in all_keys:
+        path = f"{prefix}.{key}"
+        if _is_path_ignored(path, ignored):
+            continue
+        in_base = key in base_obj
+        in_curr = key in curr_obj
+        if in_base and not in_curr:
+            diffs.append(
+                _make_difference(path, "extensions", "removed", base_obj[key], None)
+            )
+        elif not in_base and in_curr:
+            diffs.append(
+                _make_difference(path, "extensions", "added", None, curr_obj[key])
+            )
+        else:
+            b_val = base_obj[key]
+            c_val = curr_obj[key]
+            if isinstance(b_val, dict) and isinstance(c_val, dict):
+                diffs.extend(
+                    _compare_nested_extension_objects(path, b_val, c_val, ignored)
+                )
+            elif b_val != c_val:
+                diffs.append(
+                    _make_difference(path, "extensions", "changed", b_val, c_val)
+                )
+    return diffs
+
+
+def _compare_extensions(
+    base_ext: dict[str, dict[str, Any]],
+    curr_ext: dict[str, dict[str, Any]],
+    ignored: set[str],
+) -> list[Difference]:
+    if _is_path_ignored("extensions", ignored):
+        return []
+
+    diffs: list[Difference] = []
+    all_namespaces = sorted(set(base_ext.keys()) | set(curr_ext.keys()))
+    for namespace in all_namespaces:
+        ns_path = f"extensions.{namespace}"
+        if _is_path_ignored(ns_path, ignored):
+            continue
+        in_base = namespace in base_ext
+        in_curr = namespace in curr_ext
+        if in_base and not in_curr:
+            diffs.append(
+                _make_difference(
+                    ns_path, "extensions", "removed", base_ext[namespace], None
+                )
+            )
+        elif not in_base and in_curr:
+            diffs.append(
+                _make_difference(
+                    ns_path, "extensions", "added", None, curr_ext[namespace]
+                )
+            )
+        else:
+            diffs.extend(
+                _compare_nested_extension_objects(
+                    ns_path, base_ext[namespace], curr_ext[namespace], ignored
+                )
+            )
+    return diffs
+
+
 def compare(
     baseline: Snapshot,
     current: Snapshot,
@@ -295,7 +401,7 @@ def compare(
 
     for section_name in KNOWN_SECTIONS:
         sec_path = f"sections.{section_name}"
-        if sec_path in normalized_ignores:
+        if _is_path_ignored(sec_path, normalized_ignores):
             continue
 
         b_ok = section_name in base_completed and section_name in base_sections
@@ -329,6 +435,11 @@ def compare(
                     section_name, sec_path, b_sec, c_sec, normalized_ignores
                 )
             )
+
+    # Compare schema 1.1 extensions deterministically
+    differences.extend(
+        _compare_extensions(baseline.extensions, current.extensions, normalized_ignores)
+    )
 
     # Sort deterministically by (-severity_rank, path, change_type)
     differences.sort(

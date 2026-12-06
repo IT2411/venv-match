@@ -12,8 +12,12 @@ from venv_match.exceptions import (
 )
 
 CURRENT_SCHEMA_VERSION = "1.0"
-SUPPORTED_SCHEMA_VERSIONS: frozenset[str] = frozenset({CURRENT_SCHEMA_VERSION})
+EXTENSIONS_SCHEMA_VERSION = "1.1"
+SUPPORTED_SCHEMA_VERSIONS: frozenset[str] = frozenset(
+    {CURRENT_SCHEMA_VERSION, EXTENSIONS_SCHEMA_VERSION}
+)
 MAX_SNAPSHOT_BYTES = 10 * 1024 * 1024  # 10 MiB limit for untrusted snapshot inputs
+MAX_EXTENSION_DEPTH = 16
 
 KNOWN_SECTIONS: tuple[str, ...] = (
     "python",
@@ -23,6 +27,9 @@ KNOWN_SECTIONS: tuple[str, ...] = (
     "environment",
 )
 
+VALID_CAPTURE_MODES: frozenset[str] = frozenset({"in_process", "external"})
+
+EXTENSION_NAMESPACE_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 _PACKAGE_NORMALIZE_RE = re.compile(r"[-_.]+")
 _ISO_UTC_RE = re.compile(
     r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)$"
@@ -57,6 +64,58 @@ def _require_optional_str(value: Any, field_name: str) -> str | None:
     if not isinstance(value, str):
         raise SnapshotFormatError(f"'{field_name}' must be a string or null.")
     return value
+
+
+def _validate_json_value(value: Any, context: str, depth: int = 0) -> Any:
+    """Validate that a value consists only of JSON primitives/containers within max depth."""
+    if depth > MAX_EXTENSION_DEPTH:
+        raise SnapshotFormatError(
+            f"Extension payload at '{context}' exceeds maximum nesting depth of {MAX_EXTENSION_DEPTH}."
+        )
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, (list, tuple)):
+        return [
+            _validate_json_value(item, f"{context}[{idx}]", depth + 1)
+            for idx, item in enumerate(value)
+        ]
+    if isinstance(value, Mapping):
+        normalized: dict[str, Any] = {}
+        for k in sorted(value.keys(), key=str):
+            if not isinstance(k, str) or not k.strip():
+                raise SnapshotFormatError(
+                    f"All keys inside '{context}' must be non-empty strings."
+                )
+            normalized[k] = _validate_json_value(value[k], f"{context}.{k}", depth + 1)
+        return normalized
+    raise SnapshotFormatError(
+        f"Unsupported non-JSON value type '{type(value).__name__}' at '{context}'."
+    )
+
+
+def validate_extensions_dict(raw: Any) -> dict[str, dict[str, Any]]:
+    """Validate and deterministically normalize a snapshot extensions mapping."""
+    ext_map = _require_mapping(raw, "extensions")
+    validated: dict[str, dict[str, Any]] = {}
+    for namespace in sorted(ext_map.keys()):
+        if not EXTENSION_NAMESPACE_RE.match(namespace):
+            raise SnapshotFormatError(
+                f"Invalid extension namespace '{namespace}'. "
+                "Namespaces must match '^[a-z][a-z0-9_]{1,63}$'."
+            )
+        payload = _require_mapping(ext_map[namespace], f"extensions.{namespace}")
+        if "schema_version" not in payload:
+            raise SnapshotFormatError(
+                f"Extension '{namespace}' is missing required string field 'schema_version'."
+            )
+        _require_non_empty_str(
+            payload["schema_version"], f"extensions.{namespace}.schema_version"
+        )
+        normalized_payload = _validate_json_value(
+            payload, f"extensions.{namespace}", depth=1
+        )
+        validated[namespace] = normalized_payload
+    return validated
 
 
 def _validate_python_section(raw: Any) -> dict[str, Any]:
@@ -156,7 +215,7 @@ def _validate_runtime_section(raw: Any) -> dict[str, Any]:
                 f"Missing required field 'sections.runtime.{key}'."
             )
 
-    return {
+    validated: dict[str, Any] = {
         "working_directory": _require_optional_str(
             data["working_directory"], "sections.runtime.working_directory"
         ),
@@ -165,6 +224,17 @@ def _validate_runtime_section(raw: Any) -> dict[str, Any]:
         ),
         "locale": _require_optional_str(data["locale"], "sections.runtime.locale"),
     }
+    if "capture_mode" in data and data["capture_mode"] is not None:
+        capture_mode = _require_non_empty_str(
+            data["capture_mode"], "sections.runtime.capture_mode"
+        )
+        if capture_mode not in VALID_CAPTURE_MODES:
+            raise SnapshotFormatError(
+                f"Invalid 'sections.runtime.capture_mode': '{capture_mode}'. "
+                f"Expected one of: {', '.join(sorted(VALID_CAPTURE_MODES))}."
+            )
+        validated["capture_mode"] = capture_mode
+    return validated
 
 
 def _validate_environment_section(raw: Any) -> dict[str, dict[str, Any]]:
@@ -325,13 +395,22 @@ def validate_snapshot_dict(raw: Any) -> dict[str, Any]:
             "'python' must be present in 'collection.completed_sections'."
         )
 
-    return {
+    result: dict[str, Any] = {
         "schema_version": schema_version,
         "venv_match_version": venv_match_version,
         "captured_at": captured_at,
         "sections": validated_sections,
         "collection": validated_collection,
     }
+
+    if "extensions" in root and root["extensions"] is not None:
+        if schema_version == "1.0":
+            raise SnapshotFormatError(
+                "Top-level 'extensions' requires snapshot schema_version '1.1'."
+            )
+        result["extensions"] = validate_extensions_dict(root["extensions"])
+
+    return result
 
 
 def serialize_snapshot_dict(data: Mapping[str, Any]) -> str:

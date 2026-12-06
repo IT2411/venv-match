@@ -137,6 +137,13 @@ def classify_difference(
             f"Allowlisted environment variable '{var_name}' differs between snapshots.",
         )
 
+    if category == "extensions" and path.startswith("extensions."):
+        return (
+            "medium",
+            ("EXTENSION_CHANGED",),
+            f"Snapshot extension metadata at '{path}' differs between snapshots.",
+        )
+
     return (
         "low",
         (),
@@ -184,6 +191,11 @@ _RULE_METADATA: dict[str, tuple[str, str, str]] = {
         "medium",
         "One or more allowlisted environment variables differ in presence or value.",
         "Consider verifying configuration settings derived from the affected environment variables.",
+    ),
+    "EXTENSION_CHANGED": (
+        "medium",
+        "One or more namespaced snapshot extension fields differ between snapshots.",
+        "Consider consulting the owning tool's documentation for the affected extension namespace.",
     ),
     "WORKING_DIRECTORY_CHANGED": (
         "low",
