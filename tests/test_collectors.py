@@ -57,7 +57,13 @@ def test_collect_packages_normalizes_sorts_and_skips_malformed() -> None:
 
 def test_collect_runtime_metadata_structure() -> None:
     data = collect_runtime_metadata()
-    assert set(data.keys()) == {"working_directory", "timezone", "locale"}
+    assert set(data.keys()) == {
+        "working_directory",
+        "timezone",
+        "locale",
+        "capture_mode",
+    }
+    assert data["capture_mode"] == "in_process"
     assert isinstance(data["working_directory"], str) and data["working_directory"]
 
 

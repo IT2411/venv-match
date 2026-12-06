@@ -48,10 +48,11 @@ def _detect_locale() -> str | None:
     return None
 
 
-def collect_runtime_metadata() -> dict[str, Any]:
-    """Collect runtime working directory, timezone, and locale safely."""
+def collect_runtime_metadata(*, capture_mode: str = "in_process") -> dict[str, Any]:
+    """Collect runtime working directory, timezone, locale, and capture mode safely."""
     return {
         "working_directory": _detect_working_directory(),
         "timezone": _detect_timezone(),
         "locale": _detect_locale(),
+        "capture_mode": capture_mode,
     }

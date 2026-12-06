@@ -16,6 +16,7 @@ from venv_match.collectors import (
     collect_runtime_metadata,
 )
 from venv_match.config import CaptureConfig
+from venv_match.external_probe import run_external_probe
 from venv_match.exceptions import (
     CollectionError,
     SnapshotFormatError,
@@ -189,9 +190,38 @@ def _utc_now_iso() -> str:
 
 
 def capture(config: CaptureConfig | None = None) -> Snapshot:
-    """Capture the current Python environment into a validated Snapshot."""
+    """Capture the current or an external Python environment into a validated Snapshot."""
     cfg = config if config is not None else CaptureConfig()
 
+    if cfg.target_env is not None or cfg.python_executable is not None:
+        sections, completed_sections, errors = run_external_probe(cfg)
+    else:
+        sections, completed_sections, errors = _capture_in_process(cfg)
+
+    has_extensions = bool(cfg.extensions)
+    schema_version = (
+        EXTENSIONS_SCHEMA_VERSION if has_extensions else CURRENT_SCHEMA_VERSION
+    )
+
+    raw_snapshot: dict[str, Any] = {
+        "schema_version": schema_version,
+        "venv_match_version": PACKAGE_VERSION,
+        "captured_at": _utc_now_iso(),
+        "sections": sections,
+        "collection": {
+            "completed_sections": completed_sections,
+            "errors": errors,
+        },
+    }
+    if has_extensions and cfg.extensions is not None:
+        raw_snapshot["extensions"] = copy.deepcopy(dict(cfg.extensions))
+
+    return Snapshot(raw_snapshot)
+
+
+def _capture_in_process(
+    cfg: CaptureConfig,
+) -> tuple[dict[str, Any], list[str], list[dict[str, str]]]:
     sections: dict[str, Any] = {}
     completed_sections: list[str] = []
     errors: list[dict[str, str]] = []
@@ -242,22 +272,4 @@ def capture(config: CaptureConfig | None = None) -> Snapshot:
                 }
             )
 
-    has_extensions = bool(cfg.extensions)
-    schema_version = (
-        EXTENSIONS_SCHEMA_VERSION if has_extensions else CURRENT_SCHEMA_VERSION
-    )
-
-    raw_snapshot: dict[str, Any] = {
-        "schema_version": schema_version,
-        "venv_match_version": PACKAGE_VERSION,
-        "captured_at": _utc_now_iso(),
-        "sections": sections,
-        "collection": {
-            "completed_sections": completed_sections,
-            "errors": errors,
-        },
-    }
-    if has_extensions and cfg.extensions is not None:
-        raw_snapshot["extensions"] = copy.deepcopy(dict(cfg.extensions))
-
-    return Snapshot(raw_snapshot)
+    return sections, completed_sections, errors
