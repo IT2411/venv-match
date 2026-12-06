@@ -36,6 +36,15 @@ from venv_match.install_plan import (
     install_packages,
     load_install_plan,
 )
+from venv_match.project import (
+    DiagnosticFinding,
+    DiagnosticReport,
+    ManifestEntry,
+    ManifestWarning,
+    ProjectManifest,
+    diagnose_project,
+    inspect_project,
+)
 from venv_match.recreate import CreateVenvResult, create_venv, export_requirements
 from venv_match.snapshot import PACKAGE_VERSION, Snapshot, capture, load_snapshot
 from venv_match.validate import ValidationIssue, ValidationResult, validate_venv
@@ -51,10 +60,15 @@ __all__ = [
     "CaptureConfig",
     "ComparisonReport",
     "CreateVenvResult",
+    "DiagnosticFinding",
+    "DiagnosticReport",
     "Difference",
     "InstallPhase",
     "InstallPlan",
+    "ManifestEntry",
+    "ManifestWarning",
     "PhaseExecutionResult",
+    "ProjectManifest",
     "Snapshot",
     "ValidationIssue",
     "ValidationResult",
@@ -62,7 +76,9 @@ __all__ = [
     "capture",
     "compare",
     "create_venv",
+    "diagnose_project",
     "export_requirements",
+    "inspect_project",
     "install_packages",
     "load_install_plan",
     "load_snapshot",

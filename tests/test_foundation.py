@@ -14,7 +14,7 @@ from venv_match.snapshot import PACKAGE_VERSION
 
 def test_version() -> None:
     assert venv_match.__version__ == PACKAGE_VERSION
-    assert venv_match.__version__ == "0.3.0"
+    assert venv_match.__version__ == "0.4.0"
 
 
 def test_exception_hierarchy() -> None:

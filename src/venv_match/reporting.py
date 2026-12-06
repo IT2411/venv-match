@@ -343,3 +343,28 @@ def format_action_result_text(result: Any) -> str:
         for warn in result.warnings:
             lines.append(f"  - {warn}")
     return "\n".join(lines) + "\n"
+
+
+def format_project_diagnosis_text(report: Any) -> str:
+    """Format a static ProjectManifest DiagnosticReport for terminal output."""
+    status = "ISSUES DETECTED" if report.has_errors else "OK"
+    lines: list[str] = [
+        "Venv Match Project Diagnostics",
+        "==============================",
+        f"Project path:      {report.project_path}",
+        f"Basis:             {report.basis}",
+        f"Evaluated entries: {report.evaluated_entries} (skipped by marker: {report.skipped_by_marker})",
+        f"Status:            {status}",
+    ]
+    if report.findings:
+        lines.append("")
+        lines.append(f"Findings ({len(report.findings)}):")
+        for finding in report.findings:
+            lines.append(
+                f"  - [{finding.severity.upper()}] {finding.rule_id}: {finding.message}"
+            )
+            if finding.remediation:
+                lines.append(f"    Remediation: {finding.remediation}")
+    else:
+        lines.append("No project dependency issues detected.")
+    return "\n".join(lines) + "\n"

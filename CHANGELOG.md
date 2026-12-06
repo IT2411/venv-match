@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.4.0] - 2026-04-06
+
+### Added
+
+- **Static Project Manifest Inspection & Diagnostics (`FR-03`, `venv-match[project]`):**
+  - Added `inspect_project()` statically parsing `pyproject.toml` (PEP 621 & Poetry), `requirements.txt` (with strict root path-traversal protection and include-cycle detection), `setup.cfg`, and `setup.py` (AST-only, zero code execution).
+  - Added `diagnose_project()` evaluating `requires-python` (`VM-PY-001`), PEP 508 environment markers, missing dependencies (`VM-DEP-001`), PEP 440 version conflicts (`VM-DEP-002`), and caller-supplied `external_constraints` (`VM-DEP-003`).
+  - Added `venv-match diagnose` CLI command with `--env`, `--snapshot`, `--group`, `--constraint`, `--target-python`, `--target-platform`, and `--format text|json`.
+  - Preserved strictly zero-dependency core (`pip install venv-match`) with actionable `MissingExtraError` guidance when `[project]` extra dependencies are absent.
+
 ## [0.3.0] - 2026-04-06
 
 ### Added

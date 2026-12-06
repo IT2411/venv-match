@@ -26,6 +26,7 @@ from venv_match.reporting import (
     format_comparison_text,
     format_inspection_text,
     format_json_envelope,
+    format_project_diagnosis_text,
     format_validation_text,
 )
 from venv_match.snapshot import (
@@ -351,6 +352,65 @@ def _build_parser() -> _CliArgumentParser:
         help="Output format (default: text).",
     )
 
+    # diagnose subcommand (FR-03, requires venv-match[project])
+    diagnose_parser = subparsers.add_parser(
+        "diagnose",
+        help="Statically diagnose project manifests against a snapshot or virtual environment.",
+    )
+    diagnose_parser.add_argument(
+        "project_path",
+        help="Path to the Python project directory containing manifests.",
+    )
+    diag_src = diagnose_parser.add_mutually_exclusive_group()
+    diag_src.add_argument(
+        "--env",
+        "--target-env",
+        dest="target_env",
+        default=None,
+        metavar="PATH",
+        help="External virtual environment to probe and diagnose against.",
+    )
+    diag_src.add_argument(
+        "--snapshot",
+        default=None,
+        metavar="PATH",
+        help="Existing snapshot JSON file to diagnose against.",
+    )
+    diagnose_parser.add_argument(
+        "--group",
+        dest="include_groups",
+        action="append",
+        default=None,
+        metavar="NAME",
+        help="Optional dependency group/extra to include (repeatable).",
+    )
+    diagnose_parser.add_argument(
+        "--constraint",
+        dest="external_constraints",
+        action="append",
+        default=[],
+        metavar="SPEC",
+        help="External PEP 508 constraint to validate against (repeatable).",
+    )
+    diagnose_parser.add_argument(
+        "--target-python",
+        default=None,
+        metavar="VERSION",
+        help="Override Python version for marker and requires-python evaluation.",
+    )
+    diagnose_parser.add_argument(
+        "--target-platform",
+        default=None,
+        metavar="OS",
+        help="Override OS platform (Linux, Darwin, Windows) for marker evaluation.",
+    )
+    diagnose_parser.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="Output format (default: text).",
+    )
+
     # capabilities subcommand (FR-06)
     caps_parser = subparsers.add_parser(
         "capabilities",
@@ -583,6 +643,53 @@ def _handle_validate(args: argparse.Namespace) -> int:
     return EXIT_SUCCESS if result.is_valid else EXIT_DIFF_THRESHOLD_MET
 
 
+def _handle_diagnose(args: argparse.Namespace) -> int:
+    from venv_match.project import diagnose_project, inspect_project
+
+    manifest = inspect_project(
+        args.project_path,
+        include_groups=args.include_groups,
+    )
+    if args.snapshot is not None:
+        snap = load_snapshot(args.snapshot)
+    elif args.target_env is not None:
+        snap = capture(CaptureConfig(target_env=args.target_env))
+    else:
+        snap = capture()
+
+    report = diagnose_project(
+        snap,
+        manifest,
+        external_constraints=tuple(args.external_constraints),
+        target_python=args.target_python,
+        target_platform=args.target_platform,
+    )
+
+    if args.format == "json":
+        status = (
+            "failed" if report.has_errors else ("warning" if report.findings else "ok")
+        )
+        sys.stdout.write(
+            format_json_envelope(
+                tool_version=PACKAGE_VERSION,
+                status=status,
+                data=report.to_dict(),
+                warnings=[
+                    f.message for f in report.findings if f.severity in ("info", "low")
+                ],
+                errors=[
+                    f.to_dict()
+                    for f in report.findings
+                    if f.severity in ("critical", "high")
+                ],
+            )
+        )
+    else:
+        sys.stdout.write(format_project_diagnosis_text(report))
+
+    return EXIT_DIFF_THRESHOLD_MET if report.has_errors else EXIT_SUCCESS
+
+
 def _handle_capabilities(args: argparse.Namespace) -> int:
     caps = sorted(get_capabilities())
     if args.format == "json":
@@ -629,6 +736,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _handle_install(parsed_args)
         if parsed_args.command == "validate":
             return _handle_validate(parsed_args)
+        if parsed_args.command == "diagnose":
+            return _handle_diagnose(parsed_args)
         if parsed_args.command == "capabilities":
             return _handle_capabilities(parsed_args)
     except UnsupportedSchemaVersionError as exc:
