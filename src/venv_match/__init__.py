@@ -38,6 +38,7 @@ from venv_match.install_plan import (
 )
 from venv_match.recreate import CreateVenvResult, create_venv, export_requirements
 from venv_match.snapshot import PACKAGE_VERSION, Snapshot, capture, load_snapshot
+from venv_match.validate import ValidationIssue, ValidationResult, validate_venv
 
 __version__ = PACKAGE_VERSION
 
@@ -55,6 +56,8 @@ __all__ = [
     "InstallPlan",
     "PhaseExecutionResult",
     "Snapshot",
+    "ValidationIssue",
+    "ValidationResult",
     "VenvActionResult",
     "capture",
     "compare",
@@ -63,6 +66,7 @@ __all__ = [
     "install_packages",
     "load_install_plan",
     "load_snapshot",
+    "validate_venv",
     "VenvMatchError",
     "SnapshotError",
     "SnapshotFormatError",
