@@ -4,8 +4,8 @@ build-backend = "poetry.core.masonry.api"
 
 [tool.poetry]
 name = "venv-match"
-version = "0.2.1"
-description = "Compare Python runtime environments and investigate environment drift"
+version = "0.3.0"
+description = "Compare, diagnose, validate, and recreate Python runtime environments"
 authors = ["Ishaan Tidke <ishaantidke25@gmail.com>"]
 readme = "README.md"
 license = "MIT"
@@ -22,6 +22,7 @@ classifiers = [
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Software Development :: Quality Assurance",
     "Topic :: Software Development :: Testing",
     "Topic :: System :: Systems Administration",
@@ -30,7 +31,12 @@ classifiers = [
 packages = [{ include = "venv_match", from = "src" }]
 
 [tool.poetry.dependencies]
-python = ">=3.10,<3.13"
+python = ">=3.10"
+packaging = { version = ">=24.0", optional = true }
+tomli = { version = ">=2.0.1", python = "<3.11", optional = true }
+
+[tool.poetry.extras]
+project = ["packaging", "tomli"]
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.0.0"

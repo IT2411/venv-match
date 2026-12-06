@@ -1,12 +1,31 @@
-"""Venv Match — Python environment comparison and diagnostic library."""
+"""Venv Match — Python environment comparison, diagnostics, and recreation library."""
 
+from venv_match.capabilities import (
+    API_VERSION,
+    CAPABILITIES,
+    get_capabilities,
+    has_capability,
+)
 from venv_match.compare import ComparisonReport, Difference, compare
 from venv_match.config import CaptureConfig
 from venv_match.exceptions import (
     CollectionError,
     ComparisonError,
+    DependencyInstallError,
+    EnvironmentNotFoundError,
+    EnvironmentValidationError,
+    InvalidIgnorePathError,
+    InvalidIndexUrlError,
+    InvalidPackageSpecError,
+    MissingExtraError,
+    RuntimeNotFoundError,
+    SchemaVersionError,
+    SnapshotError,
     SnapshotFormatError,
+    SnapshotSizeLimitError,
+    SubprocessTimeoutError,
     UnsupportedSchemaVersionError,
+    VenvCreationError,
     VenvMatchError,
 )
 from venv_match.recreate import CreateVenvResult, create_venv, export_requirements
@@ -16,6 +35,10 @@ __version__ = PACKAGE_VERSION
 
 __all__ = [
     "__version__",
+    "API_VERSION",
+    "CAPABILITIES",
+    "get_capabilities",
+    "has_capability",
     "CaptureConfig",
     "ComparisonReport",
     "CreateVenvResult",
@@ -27,8 +50,21 @@ __all__ = [
     "export_requirements",
     "load_snapshot",
     "VenvMatchError",
+    "SnapshotError",
     "SnapshotFormatError",
+    "SnapshotSizeLimitError",
+    "SchemaVersionError",
     "UnsupportedSchemaVersionError",
     "CollectionError",
     "ComparisonError",
+    "EnvironmentNotFoundError",
+    "RuntimeNotFoundError",
+    "InvalidPackageSpecError",
+    "InvalidIndexUrlError",
+    "InvalidIgnorePathError",
+    "VenvCreationError",
+    "DependencyInstallError",
+    "EnvironmentValidationError",
+    "SubprocessTimeoutError",
+    "MissingExtraError",
 ]

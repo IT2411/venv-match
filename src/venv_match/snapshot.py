@@ -16,7 +16,11 @@ from venv_match.collectors import (
     collect_runtime_metadata,
 )
 from venv_match.config import CaptureConfig
-from venv_match.exceptions import CollectionError, SnapshotFormatError
+from venv_match.exceptions import (
+    CollectionError,
+    SnapshotFormatError,
+    SnapshotSizeLimitError,
+)
 from venv_match.schema import (
     CURRENT_SCHEMA_VERSION,
     MAX_SNAPSHOT_BYTES,
@@ -25,7 +29,7 @@ from venv_match.schema import (
     validate_snapshot_dict,
 )
 
-PACKAGE_VERSION = "0.2.1"
+PACKAGE_VERSION = "0.3.0"
 
 
 def write_text_atomically(
@@ -39,11 +43,13 @@ def write_text_atomically(
     if target.exists() and not overwrite:
         raise CollectionError(
             f"Refusing to overwrite existing {file_label} '{target}'. "
-            "Pass overwrite=True or --overwrite to replace it."
+            "Pass overwrite=True or --overwrite to replace it.",
+            details={"path": str(target)},
         )
     if target.exists() and target.is_dir():
         raise CollectionError(
-            f"Cannot write {file_label} to '{target}' because it is a directory."
+            f"Cannot write {file_label} to '{target}' because it is a directory.",
+            details={"path": str(target)},
         )
 
     parent = target.parent
@@ -71,7 +77,8 @@ def write_text_atomically(
             except OSError:
                 pass
         raise CollectionError(
-            f"Failed to write {file_label} to '{target}': {exc}"
+            f"Failed to write {file_label} to '{target}': {exc}",
+            details={"path": str(target)},
         ) from exc
     return target
 
@@ -146,16 +153,22 @@ def load_snapshot(path: str | Path) -> Snapshot:
     try:
         stat = source.stat()
         if stat.st_size > MAX_SNAPSHOT_BYTES:
-            raise SnapshotFormatError(
+            raise SnapshotSizeLimitError(
                 f"Snapshot file '{source}' ({stat.st_size} bytes) exceeds maximum allowed "
-                f"size of {MAX_SNAPSHOT_BYTES} bytes."
+                f"size of {MAX_SNAPSHOT_BYTES} bytes.",
+                details={
+                    "path": str(source),
+                    "size_bytes": stat.st_size,
+                    "max_bytes": MAX_SNAPSHOT_BYTES,
+                },
             )
         raw_json = source.read_text(encoding="utf-8")
     except SnapshotFormatError:
         raise
     except OSError as exc:
         raise SnapshotFormatError(
-            f"Could not read snapshot file '{source}': {exc}"
+            f"Could not read snapshot file '{source}': {exc}",
+            details={"path": str(source)},
         ) from exc
     return Snapshot.from_json(raw_json)
 

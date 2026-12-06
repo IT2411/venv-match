@@ -5,7 +5,11 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from venv_match.exceptions import SnapshotFormatError, UnsupportedSchemaVersionError
+from venv_match.exceptions import (
+    SchemaVersionError,
+    SnapshotFormatError,
+    SnapshotSizeLimitError,
+)
 
 CURRENT_SCHEMA_VERSION = "1.0"
 SUPPORTED_SCHEMA_VERSIONS: frozenset[str] = frozenset({CURRENT_SCHEMA_VERSION})
@@ -101,7 +105,7 @@ def _validate_python_section(raw: Any) -> dict[str, Any]:
     if not isinstance(is_venv, bool):
         raise SnapshotFormatError("'sections.python.is_venv' must be a boolean.")
 
-    validated: dict[str, Any] = {
+    return {
         "implementation": implementation,
         "version": version,
         "version_info": list(version_info),
@@ -110,7 +114,6 @@ def _validate_python_section(raw: Any) -> dict[str, Any]:
         "base_prefix": base_prefix,
         "is_venv": is_venv,
     }
-    return validated
 
 
 def _validate_platform_section(raw: Any) -> dict[str, Any]:
@@ -258,9 +261,13 @@ def validate_snapshot_dict(raw: Any) -> dict[str, Any]:
         raise SnapshotFormatError("Missing required top-level field 'schema_version'.")
     schema_version = _require_non_empty_str(root["schema_version"], "schema_version")
     if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
-        raise UnsupportedSchemaVersionError(
+        raise SchemaVersionError(
             f"Unsupported snapshot schema_version '{schema_version}'. "
-            f"Supported versions: {', '.join(sorted(SUPPORTED_SCHEMA_VERSIONS))}."
+            f"Supported versions: {', '.join(sorted(SUPPORTED_SCHEMA_VERSIONS))}.",
+            details={
+                "schema_version": schema_version,
+                "supported_versions": sorted(SUPPORTED_SCHEMA_VERSIONS),
+            },
         )
 
     if "venv_match_version" not in root:
@@ -337,9 +344,11 @@ def deserialize_snapshot_json(raw_json: str) -> dict[str, Any]:
     """Safely parse and validate a JSON string into a normalized snapshot dictionary."""
     if not isinstance(raw_json, str):
         raise SnapshotFormatError("Snapshot JSON input must be a string.")
-    if len(raw_json.encode("utf-8")) > MAX_SNAPSHOT_BYTES:
-        raise SnapshotFormatError(
-            f"Snapshot JSON exceeds maximum allowed size of {MAX_SNAPSHOT_BYTES} bytes."
+    size_bytes = len(raw_json.encode("utf-8"))
+    if size_bytes > MAX_SNAPSHOT_BYTES:
+        raise SnapshotSizeLimitError(
+            f"Snapshot JSON exceeds maximum allowed size of {MAX_SNAPSHOT_BYTES} bytes.",
+            details={"size_bytes": size_bytes, "max_bytes": MAX_SNAPSHOT_BYTES},
         )
     try:
         parsed = json.loads(raw_json)

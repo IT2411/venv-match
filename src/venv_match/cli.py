@@ -11,6 +11,9 @@ from venv_match.config import CaptureConfig
 from venv_match.exceptions import (
     CollectionError,
     ComparisonError,
+    EnvironmentValidationError,
+    InvalidIndexUrlError,
+    MissingExtraError,
     SnapshotFormatError,
     UnsupportedSchemaVersionError,
 )
@@ -369,7 +372,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     except CollectionError as exc:
         sys.stderr.write(f"Error: {exc}\n")
         return EXIT_COLLECTION_OR_IO_ERROR
-    except ComparisonError as exc:
+    except (
+        ComparisonError,
+        InvalidIndexUrlError,
+        EnvironmentValidationError,
+        MissingExtraError,
+    ) as exc:
         sys.stderr.write(f"Error: {exc}\n")
         return EXIT_USAGE_ERROR
 

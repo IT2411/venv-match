@@ -8,7 +8,14 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from venv_match.exceptions import CollectionError, SnapshotFormatError
+from venv_match.exceptions import (
+    CollectionError,
+    DependencyInstallError,
+    InvalidPackageSpecError,
+    SnapshotFormatError,
+    SubprocessTimeoutError,
+    VenvCreationError,
+)
 from venv_match.snapshot import Snapshot
 
 DEFAULT_EXCLUDED_PACKAGES: frozenset[str] = frozenset(
@@ -40,8 +47,9 @@ def _validate_safe_package_spec(name: str, version: str) -> str:
         or not _SAFE_VERSION_RE.match(version)
         or version.startswith("-")
     ):
-        raise SnapshotFormatError(
-            f"Unsafe or invalid package specification in snapshot: '{name}=={version}'."
+        raise InvalidPackageSpecError(
+            f"Unsafe or invalid package specification in snapshot: '{name}=={version}'.",
+            details={"package": name, "version": version},
         )
     return f"{name}=={version}"
 
@@ -122,7 +130,8 @@ def create_venv(
     if target.exists() and not overwrite:
         raise CollectionError(
             f"Refusing to overwrite existing directory '{target}'. "
-            "Pass overwrite=True or --overwrite to replace it."
+            "Pass overwrite=True or --overwrite to replace it.",
+            details={"target_dir": str(target)},
         )
 
     snap_py_ver = str(snapshot.sections.get("python", {}).get("version", ""))
@@ -153,8 +162,9 @@ def create_venv(
             else:
                 target.unlink()
         except OSError as exc:
-            raise CollectionError(
-                f"Failed to remove existing target '{target}': {exc}"
+            raise VenvCreationError(
+                f"Failed to remove existing target '{target}': {exc}",
+                details={"target_dir": str(target)},
             ) from exc
 
     # Step 1: Create the virtual environment
@@ -168,25 +178,29 @@ def create_venv(
         )
     except subprocess.TimeoutExpired as exc:
         _cleanup_partial_venv(target)
-        raise CollectionError(
-            f"Timed out while creating virtual environment at '{target}'."
+        raise SubprocessTimeoutError(
+            f"Timed out while creating virtual environment at '{target}'.",
+            details={"target_dir": str(target), "timeout_seconds": timeout},
         ) from exc
     except subprocess.CalledProcessError as exc:
         _cleanup_partial_venv(target)
         stderr_msg = (exc.stderr or "").strip()
-        raise CollectionError(
-            f"Failed to create virtual environment at '{target}': {stderr_msg or exc}"
+        raise VenvCreationError(
+            f"Failed to create virtual environment at '{target}': {stderr_msg or exc}",
+            details={"target_dir": str(target), "returncode": exc.returncode},
         ) from exc
     except OSError as exc:
         _cleanup_partial_venv(target)
-        raise CollectionError(
-            f"Failed to execute Python interpreter '{py_exe}': {exc}"
+        raise VenvCreationError(
+            f"Failed to execute Python interpreter '{py_exe}': {exc}",
+            details={"python_executable": py_exe},
         ) from exc
 
     if not venv_python.exists():
         _cleanup_partial_venv(target)
-        raise CollectionError(
-            f"Virtual environment created at '{target}', but interpreter '{venv_python}' was not found."
+        raise VenvCreationError(
+            f"Virtual environment created at '{target}', but interpreter '{venv_python}' was not found.",
+            details={"target_dir": str(target), "expected_python": str(venv_python)},
         )
 
     # Step 2: Install pinned packages if any exist
@@ -209,14 +223,16 @@ def create_venv(
             )
         except subprocess.TimeoutExpired as exc:
             _cleanup_partial_venv(target)
-            raise CollectionError(
-                f"Timed out while installing packages into '{target}'."
+            raise SubprocessTimeoutError(
+                f"Timed out while installing packages into '{target}'.",
+                details={"target_dir": str(target), "timeout_seconds": timeout},
             ) from exc
         except subprocess.CalledProcessError as exc:
             _cleanup_partial_venv(target)
             stderr_msg = (exc.stderr or "").strip()
-            raise CollectionError(
-                f"Failed to install packages into '{target}': {stderr_msg or exc}"
+            raise DependencyInstallError(
+                f"Failed to install packages into '{target}': {stderr_msg or exc}",
+                details={"target_dir": str(target), "returncode": exc.returncode},
             ) from exc
 
     return CreateVenvResult(

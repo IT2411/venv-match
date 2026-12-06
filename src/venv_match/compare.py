@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from venv_match.exceptions import ComparisonError
+from venv_match.exceptions import ComparisonError, InvalidIgnorePathError
 from venv_match.rules import (
     SEVERITY_ORDER,
     VALID_SEVERITIES,
@@ -137,12 +137,12 @@ class ComparisonReport:
 def _validate_and_normalize_ignore_path(raw_ignore: str) -> str:
     """Validate that an ignore path targets a known section or field path."""
     if not isinstance(raw_ignore, str) or not raw_ignore.strip():
-        raise ComparisonError("Ignore paths must be non-empty strings.")
+        raise InvalidIgnorePathError("Ignore paths must be non-empty strings.")
     cleaned = raw_ignore.strip()
     parts = cleaned.split(".")
     if len(parts) < 2 or parts[0] != "sections" or parts[1] not in KNOWN_SECTIONS:
         valid_prefixes = ", ".join(f"sections.{s}" for s in KNOWN_SECTIONS)
-        raise ComparisonError(
+        raise InvalidIgnorePathError(
             f"Invalid ignore path '{cleaned}'. Ignore paths must start with one of: {valid_prefixes}."
         )
     if len(parts) >= 3 and parts[1] == "packages":
