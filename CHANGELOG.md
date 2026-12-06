@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.0] - 2026-04-06
+
+### Added
+
+- **Python 3.13+ Support:** Lifted the `<3.13` upper cap (`requires-python = ">=3.10"`) and added optional `venv-match[project]` extra while keeping core `venv-match` zero-dependency.
+- **External Environment Capture (`FR-01`):** `CaptureConfig(target_env=..., python_executable=...)` and `venv-match capture --target-env PATH` probe external virtual environments via an isolated (`python -I`) read-only stdlib probe without installing `venv-match` inside them.
+- **Multi-Phase `InstallPlan` & Custom Index Routing (`FR-02`):** Added `InstallPhase`, `InstallPlan`, `install_packages()`, `load_install_plan()`, `create_venv(plan, ...)`, `venv-match create --plan`, and `venv-match install`, supporting custom HTTPS wheel indexes, phase locking (`lock_earlier_phases=True`), `pip`/`uv`/`auto` backends, strict URL/spec injection validation, and rollback cleanup on failure.
+- **Schema `1.1` Namespaced Extensions (`FR-04`):** Added optional validated `extensions` namespace support, recursive extension diffing, `--ignore extensions.*` support, and recursive secret-key redaction.
+- **Explicit Environment Validation (`FR-05`):** Added `validate_venv()` and `venv-match validate` checking interpreter boot/version, expected packages, `pip check` dependency consistency, and explicit isolated (`-I`) import smoke tests.
+- **Capability Discovery & Typed Exceptions (`FR-06`):** Added `API_VERSION`, `CAPABILITIES`, `has_capability()`, `venv-match capabilities`, uniform JSON output envelopes, and structured `code`/`details` attributes across all `VenvMatchError` subclasses.
+
 ## [0.2.1] - 2026-04-06
 
 ### Changed
@@ -17,7 +28,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- `venv-match create` CLI command and `create_venv()` Python API to create a virtual environment and install pinned packages from a snapshot JSON file (with `--target`, `--python`, `--include-build-tools`, `--overwrite`, and `--dry-run` options).
+- `venv-match create` CLI command and `create_venv()` Python API to create a virtual environment and install pinned packages from a snapshot JSON file.
 - `venv-match export` CLI command and `export_requirements()` Python API to export pinned `requirements.txt` specs from a snapshot.
 - Strict package specifier validation to prevent `pip` option injection from untrusted snapshot files.
 
@@ -25,10 +36,4 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- Structured environment snapshot collection (`python`, `platform`, `packages`, `runtime`, `environment`).
-- Versioned (`1.0`), validated, deterministic UTF-8 JSON snapshot schema.
-- `Snapshot`, `CaptureConfig`, `capture()`, and `load_snapshot()` public API.
-- Deterministic comparison engine (`compare()`, `ComparisonReport`, `Difference`) with `added`, `removed`, `changed`, and `unknown` change detection.
-- Built-in diagnostic rules prioritizing differences across `critical`, `high`, `medium`, and `low` severities.
-- Allowlist-based environment variable collection and automatic secret redaction.
-- Command-line interface (`venv-match capture`, `venv-match compare`, `venv-match inspect`) with documented CI exit codes (`0`–`5`).
+- Structured environment snapshot collection, versioned (`1.0`) JSON schema, deterministic comparison engine, built-in diagnostic rules, privacy controls, and CLI (`capture`, `compare`, `inspect`).

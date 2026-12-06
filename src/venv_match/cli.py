@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
 
+from venv_match.capabilities import API_VERSION, get_capabilities
 from venv_match.compare import compare
 from venv_match.config import CaptureConfig
 from venv_match.exceptions import (
@@ -17,11 +18,15 @@ from venv_match.exceptions import (
     SnapshotFormatError,
     UnsupportedSchemaVersionError,
 )
-from venv_match.recreate import create_venv, export_requirements
+from venv_match.install_plan import install_packages, load_install_plan
+from venv_match.recreate import CreateVenvResult, create_venv, export_requirements
 from venv_match.reporting import (
+    format_action_result_text,
     format_comparison_json,
     format_comparison_text,
     format_inspection_text,
+    format_json_envelope,
+    format_validation_text,
 )
 from venv_match.snapshot import (
     PACKAGE_VERSION,
@@ -29,6 +34,7 @@ from venv_match.snapshot import (
     load_snapshot,
     write_text_atomically,
 )
+from venv_match.validate import validate_venv
 
 EXIT_SUCCESS = 0
 EXIT_DIFF_THRESHOLD_MET = 1
@@ -50,7 +56,9 @@ class _CliArgumentParser(argparse.ArgumentParser):
 def _build_parser() -> _CliArgumentParser:
     parser = _CliArgumentParser(
         prog="venv-match",
-        description="Capture, inspect, compare, and recreate Python runtime environment snapshots.",
+        description=(
+            "Capture, inspect, compare, validate, and recreate Python runtime environments."
+        ),
     )
     parser.add_argument(
         "--version",
@@ -63,13 +71,34 @@ def _build_parser() -> _CliArgumentParser:
     # capture subcommand
     capture_parser = subparsers.add_parser(
         "capture",
-        help="Capture the current Python environment and write a JSON snapshot.",
+        help="Capture the current or an external Python environment into a JSON snapshot.",
     )
     capture_parser.add_argument(
         "--output",
         "-o",
         required=True,
         help="Path to write the output snapshot JSON file.",
+    )
+    ext_target_group = capture_parser.add_mutually_exclusive_group()
+    ext_target_group.add_argument(
+        "--target-env",
+        default=None,
+        metavar="PATH",
+        help="Path to an external virtual environment to probe without installing venv-match inside it.",
+    )
+    ext_target_group.add_argument(
+        "--python",
+        dest="python_executable",
+        default=None,
+        metavar="PATH",
+        help="Path to an external Python interpreter executable to probe.",
+    )
+    capture_parser.add_argument(
+        "--probe-timeout",
+        type=float,
+        default=30.0,
+        metavar="SECONDS",
+        help="Timeout in seconds for external environment probing (default: 30.0).",
     )
     pkg_group = capture_parser.add_mutually_exclusive_group()
     pkg_group.add_argument(
@@ -144,7 +173,7 @@ def _build_parser() -> _CliArgumentParser:
         action="append",
         default=[],
         metavar="PATH",
-        help="Exact field path to exclude from comparison (repeatable).",
+        help="Exact field or extension path to exclude from comparison (repeatable).",
     )
 
     # inspect subcommand
@@ -185,14 +214,22 @@ def _build_parser() -> _CliArgumentParser:
         help="Allow overwriting an existing output file.",
     )
 
-    # create subcommand
+    # create subcommand (supports positional snapshot OR --plan install-plan.json)
     create_parser = subparsers.add_parser(
         "create",
-        help="Create a virtual environment and install packages from a snapshot.",
+        help="Create a virtual environment and install packages from a snapshot or InstallPlan.",
     )
     create_parser.add_argument(
         "snapshot",
-        help="Path to the snapshot JSON file.",
+        nargs="?",
+        default=None,
+        help="Path to the snapshot JSON file (omit when using --plan).",
+    )
+    create_parser.add_argument(
+        "--plan",
+        default=None,
+        metavar="PATH",
+        help="Path to a multi-phase InstallPlan JSON file.",
     )
     create_parser.add_argument(
         "--target",
@@ -210,7 +247,7 @@ def _build_parser() -> _CliArgumentParser:
         "--include-build-tools",
         action="store_true",
         default=False,
-        help="Also install pip, setuptools, and wheel versions from the snapshot.",
+        help="Also install pip, setuptools, and wheel versions from a snapshot.",
     )
     create_parser.add_argument(
         "--overwrite",
@@ -223,6 +260,107 @@ def _build_parser() -> _CliArgumentParser:
         action="store_true",
         default=False,
         help="Preview virtual environment creation and package installation without modifying disk.",
+    )
+    create_parser.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="Output format (default: text).",
+    )
+
+    # install subcommand (install packages from InstallPlan into existing venv)
+    install_parser = subparsers.add_parser(
+        "install",
+        help="Install packages from a multi-phase InstallPlan into an existing virtual environment.",
+    )
+    install_parser.add_argument(
+        "--env",
+        "--target-env",
+        dest="target_env",
+        required=True,
+        metavar="PATH",
+        help="Path to the existing target virtual environment.",
+    )
+    install_parser.add_argument(
+        "--plan",
+        required=True,
+        metavar="PATH",
+        help="Path to the InstallPlan JSON file.",
+    )
+    install_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=False,
+        help="Preview install commands without modifying the virtual environment.",
+    )
+    install_parser.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="Output format (default: text).",
+    )
+
+    # validate subcommand (FR-05)
+    validate_parser = subparsers.add_parser(
+        "validate",
+        help="Validate an existing virtual environment's interpreter, dependencies, and imports.",
+    )
+    validate_parser.add_argument(
+        "target_env",
+        help="Path to the virtual environment to validate.",
+    )
+    validate_parser.add_argument(
+        "--expected-python",
+        default=None,
+        metavar="PREFIX",
+        help="Expected Python version prefix (e.g. '3.12').",
+    )
+    dep_group = validate_parser.add_mutually_exclusive_group()
+    dep_group.add_argument(
+        "--check-deps",
+        dest="check_deps",
+        action="store_true",
+        default=True,
+        help="Run 'pip check' dependency consistency check (default).",
+    )
+    dep_group.add_argument(
+        "--no-check-deps",
+        dest="check_deps",
+        action="store_false",
+        help="Skip 'pip check' dependency consistency check.",
+    )
+    validate_parser.add_argument(
+        "--verify-import",
+        dest="verify_imports",
+        action="append",
+        default=[],
+        metavar="MODULE",
+        help="Verify that MODULE can be imported in an isolated subprocess (repeatable).",
+    )
+    validate_parser.add_argument(
+        "--timeout",
+        type=float,
+        default=60.0,
+        metavar="SECONDS",
+        help="Timeout in seconds for validation checks (default: 60.0).",
+    )
+    validate_parser.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="Output format (default: text).",
+    )
+
+    # capabilities subcommand (FR-06)
+    caps_parser = subparsers.add_parser(
+        "capabilities",
+        help="Display machine-readable API version and supported capabilities.",
+    )
+    caps_parser.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="Output format (default: text).",
     )
 
     return parser
@@ -247,6 +385,9 @@ def _handle_capture(args: argparse.Namespace) -> int:
         include_packages=bool(args.include_packages),
         env_vars=tuple(args.env_vars),
         include_env_values=bool(args.include_env_values),
+        target_env=args.target_env,
+        python_executable=args.python_executable,
+        probe_timeout_seconds=float(args.probe_timeout),
     )
     snapshot = capture(config)
     snapshot.save(output_path, overwrite=bool(args.overwrite))
@@ -309,8 +450,37 @@ def _handle_export(args: argparse.Namespace) -> int:
 
 
 def _handle_create(args: argparse.Namespace) -> int:
+    if args.snapshot is not None and args.plan is not None:
+        sys.stderr.write("Error: Specify either a snapshot file or --plan, not both.\n")
+        return EXIT_USAGE_ERROR
+    if args.snapshot is None and args.plan is None:
+        sys.stderr.write("Error: Specify either a snapshot file or --plan PATH.\n")
+        return EXIT_USAGE_ERROR
+
+    if args.plan is not None:
+        plan = load_install_plan(args.plan)
+        action_res = create_venv(
+            plan,
+            args.target,
+            python_executable=args.python,
+            overwrite=bool(args.overwrite),
+            dry_run=bool(args.dry_run),
+        )
+        if args.format == "json":
+            sys.stdout.write(
+                format_json_envelope(
+                    tool_version=PACKAGE_VERSION,
+                    status="warning" if action_res.warnings else "ok",
+                    data=action_res.to_dict(),
+                    warnings=action_res.warnings,
+                )
+            )
+        else:
+            sys.stdout.write(format_action_result_text(action_res))
+        return EXIT_SUCCESS
+
     snapshot = load_snapshot(args.snapshot)
-    result = create_venv(
+    result: CreateVenvResult = create_venv(
         snapshot,
         args.target,
         python_executable=args.python,
@@ -318,6 +488,26 @@ def _handle_create(args: argparse.Namespace) -> int:
         overwrite=bool(args.overwrite),
         dry_run=bool(args.dry_run),
     )
+
+    if args.format == "json":
+        warnings_list = (
+            [result.python_version_warning] if result.python_version_warning else []
+        )
+        sys.stdout.write(
+            format_json_envelope(
+                tool_version=PACKAGE_VERSION,
+                status="warning" if warnings_list else "ok",
+                data={
+                    "target_dir": str(result.target_dir),
+                    "python_executable": result.python_executable,
+                    "venv_python": str(result.venv_python),
+                    "installed_packages": list(result.installed_packages),
+                    "dry_run": result.dry_run,
+                },
+                warnings=warnings_list,
+            )
+        )
+        return EXIT_SUCCESS
 
     if result.python_version_warning:
         sys.stderr.write(f"Warning: {result.python_version_warning}\n")
@@ -343,6 +533,78 @@ def _handle_create(args: argparse.Namespace) -> int:
     return EXIT_SUCCESS
 
 
+def _handle_install(args: argparse.Namespace) -> int:
+    plan = load_install_plan(args.plan)
+    result = install_packages(
+        args.target_env,
+        plan,
+        dry_run=bool(args.dry_run),
+    )
+    if args.format == "json":
+        sys.stdout.write(
+            format_json_envelope(
+                tool_version=PACKAGE_VERSION,
+                status="warning" if result.warnings else "ok",
+                data=result.to_dict(),
+                warnings=result.warnings,
+            )
+        )
+    else:
+        sys.stdout.write(format_action_result_text(result))
+    return EXIT_SUCCESS
+
+
+def _handle_validate(args: argparse.Namespace) -> int:
+    result = validate_venv(
+        args.target_env,
+        expected_python_prefix=args.expected_python,
+        check_dependency_consistency=bool(args.check_deps),
+        verify_imports=tuple(args.verify_imports),
+        timeout_seconds=float(args.timeout),
+    )
+    if args.format == "json":
+        status = (
+            "failed"
+            if not result.is_valid
+            else ("warning" if result.warnings else "ok")
+        )
+        sys.stdout.write(
+            format_json_envelope(
+                tool_version=PACKAGE_VERSION,
+                status=status,
+                data=result.to_dict(),
+                warnings=result.warnings,
+                errors=[issue.to_dict() for issue in result.issues],
+            )
+        )
+    else:
+        sys.stdout.write(format_validation_text(result))
+
+    return EXIT_SUCCESS if result.is_valid else EXIT_DIFF_THRESHOLD_MET
+
+
+def _handle_capabilities(args: argparse.Namespace) -> int:
+    caps = sorted(get_capabilities())
+    if args.format == "json":
+        sys.stdout.write(
+            format_json_envelope(
+                tool_version=PACKAGE_VERSION,
+                status="ok",
+                data={
+                    "api_version": API_VERSION,
+                    "tool_version": PACKAGE_VERSION,
+                    "capabilities": caps,
+                },
+            )
+        )
+    else:
+        sys.stdout.write(f"Venv Match {PACKAGE_VERSION} (API {API_VERSION})\n")
+        sys.stdout.write("Capabilities:\n")
+        for cap in caps:
+            sys.stdout.write(f"  - {cap}\n")
+    return EXIT_SUCCESS
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the venv-match CLI and return a documented exit code."""
     parser = _build_parser()
@@ -363,6 +625,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _handle_export(parsed_args)
         if parsed_args.command == "create":
             return _handle_create(parsed_args)
+        if parsed_args.command == "install":
+            return _handle_install(parsed_args)
+        if parsed_args.command == "validate":
+            return _handle_validate(parsed_args)
+        if parsed_args.command == "capabilities":
+            return _handle_capabilities(parsed_args)
     except UnsupportedSchemaVersionError as exc:
         sys.stderr.write(f"Error: {exc}\n")
         return EXIT_UNSUPPORTED_SCHEMA
@@ -377,6 +645,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         InvalidIndexUrlError,
         EnvironmentValidationError,
         MissingExtraError,
+        ValueError,
     ) as exc:
         sys.stderr.write(f"Error: {exc}\n")
         return EXIT_USAGE_ERROR

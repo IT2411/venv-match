@@ -260,3 +260,86 @@ def format_inspection_text(
             lines.append(f"  - {namespace}: {json.dumps(redacted, sort_keys=True)}")
 
     return "\n".join(lines) + "\n"
+
+
+def format_json_envelope(
+    *,
+    tool_version: str,
+    status: str,
+    data: dict[str, Any],
+    warnings: list[str] | tuple[str, ...] = (),
+    errors: list[dict[str, Any]] | tuple[dict[str, Any], ...] = (),
+) -> str:
+    """Format a uniform versioned JSON envelope for machine-readable CLI commands."""
+    from datetime import datetime, timezone
+
+    timestamp_utc = (
+        datetime.now(timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+    envelope: dict[str, Any] = {
+        "schema_version": "1.0",
+        "tool": "venv-match",
+        "tool_version": tool_version,
+        "timestamp_utc": timestamp_utc,
+        "status": status,
+        "data": data,
+        "warnings": list(warnings),
+        "errors": list(errors),
+    }
+    return json.dumps(envelope, indent=2, sort_keys=False) + "\n"
+
+
+def format_validation_text(result: Any) -> str:
+    """Format a ValidationResult into a human-readable terminal report."""
+    status = "VALID" if result.is_valid else "FAILED"
+    lines: list[str] = [
+        "Venv Match Environment Validation",
+        "=================================",
+        f"Target env:     {result.target_env}",
+        f"Interpreter:    {result.venv_python}",
+        f"Python version: {result.python_version}",
+        f"Status:         {status}",
+    ]
+    if result.checked_imports:
+        lines.append(f"Checked imports: {', '.join(result.checked_imports)}")
+    if result.warnings:
+        lines.append("")
+        lines.append(f"Warnings ({len(result.warnings)}):")
+        for warn in result.warnings:
+            lines.append(f"  - {warn}")
+    if result.issues:
+        lines.append("")
+        lines.append(f"Issues ({len(result.issues)}):")
+        for issue in result.issues:
+            lines.append(
+                f"  - [{issue.severity.upper()}] {issue.code} ({issue.check}): {issue.message}"
+            )
+    return "\n".join(lines) + "\n"
+
+
+def format_action_result_text(result: Any) -> str:
+    """Format a VenvActionResult into a human-readable terminal summary."""
+    prefix = "[Dry Run] " if result.dry_run else ""
+    lines: list[str] = [
+        f"{prefix}Venv Match Action Summary",
+        "=========================",
+        f"Target env:  {result.target_dir}",
+        f"Installer:   {result.installer_used}",
+        f"Phases:      {len(result.phases)}",
+    ]
+    for phase in result.phases:
+        pkg_summary = ", ".join(phase.packages) if phase.packages else "<none>"
+        lines.append(f"  - Phase '{phase.name}': {pkg_summary}")
+        if phase.applied_constraints:
+            lines.append(f"    Constraints: {', '.join(phase.applied_constraints)}")
+        if result.dry_run and phase.command:
+            lines.append(f"    Command: {' '.join(phase.command)}")
+    if result.warnings:
+        lines.append("")
+        lines.append("Warnings:")
+        for warn in result.warnings:
+            lines.append(f"  - {warn}")
+    return "\n".join(lines) + "\n"
