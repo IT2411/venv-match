@@ -20,10 +20,12 @@ from venv_match.exceptions import (
 )
 from venv_match.install_plan import install_packages, load_install_plan
 from venv_match.recreate import CreateVenvResult, create_venv, export_requirements
+from venv_match.providers import capture_workspace, detect_environments
 from venv_match.reporting import (
     format_action_result_text,
     format_comparison_json,
     format_comparison_text,
+    format_detections_text,
     format_inspection_text,
     format_json_envelope,
     format_project_diagnosis_text,
@@ -129,6 +131,20 @@ def _build_parser() -> _CliArgumentParser:
         action="store_true",
         default=False,
         help="Record values for allowlisted non-secret environment variables.",
+    )
+    capture_parser.add_argument(
+        "--workspace",
+        default=None,
+        metavar="PATH",
+        help="Capture all detected polyglot environments in workspace PATH into Schema 1.1 extensions.",
+    )
+    capture_parser.add_argument(
+        "--ecosystem",
+        dest="ecosystems",
+        action="append",
+        default=None,
+        metavar="SLUG",
+        help="Limit --workspace capture to specific ecosystem provider(s) (repeatable).",
     )
     capture_parser.add_argument(
         "--overwrite",
@@ -411,6 +427,32 @@ def _build_parser() -> _CliArgumentParser:
         help="Output format (default: text).",
     )
 
+    # detect subcommand (Track 2 polyglot workspace detection)
+    detect_parser = subparsers.add_parser(
+        "detect",
+        help="Detect Python and polyglot virtual/runtime environments in a workspace.",
+    )
+    detect_parser.add_argument(
+        "workspace_path",
+        nargs="?",
+        default=".",
+        help="Workspace directory to scan (default: current directory).",
+    )
+    detect_parser.add_argument(
+        "--ecosystem",
+        dest="ecosystems",
+        action="append",
+        default=None,
+        metavar="SLUG",
+        help="Check only specific ecosystem provider(s) (repeatable).",
+    )
+    detect_parser.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="Output format (default: text).",
+    )
+
     # capabilities subcommand (FR-06)
     caps_parser = subparsers.add_parser(
         "capabilities",
@@ -449,7 +491,15 @@ def _handle_capture(args: argparse.Namespace) -> int:
         python_executable=args.python_executable,
         probe_timeout_seconds=float(args.probe_timeout),
     )
-    snapshot = capture(config)
+    if args.workspace is not None:
+        snapshot = capture_workspace(
+            args.workspace,
+            ecosystems=args.ecosystems,
+            capture_config=config,
+            probe_timeout_seconds=float(args.probe_timeout),
+        )
+    else:
+        snapshot = capture(config)
     snapshot.save(output_path, overwrite=bool(args.overwrite))
     sys.stdout.write(f"Snapshot saved to {output_path}\n")
     return EXIT_SUCCESS
@@ -690,6 +740,32 @@ def _handle_diagnose(args: argparse.Namespace) -> int:
     return EXIT_DIFF_THRESHOLD_MET if report.has_errors else EXIT_SUCCESS
 
 
+def _handle_detect(args: argparse.Namespace) -> int:
+    detections = detect_environments(
+        args.workspace_path,
+        ecosystems=args.ecosystems,
+    )
+    if args.format == "json":
+        sys.stdout.write(
+            format_json_envelope(
+                tool_version=PACKAGE_VERSION,
+                status="ok",
+                data={
+                    "workspace_path": str(Path(args.workspace_path).resolve()),
+                    "detected_ecosystems": [
+                        d.ecosystem for d in detections if d.detected
+                    ],
+                    "providers": [d.to_dict() for d in detections],
+                },
+            )
+        )
+    else:
+        sys.stdout.write(
+            format_detections_text(detections, str(Path(args.workspace_path).resolve()))
+        )
+    return EXIT_SUCCESS
+
+
 def _handle_capabilities(args: argparse.Namespace) -> int:
     caps = sorted(get_capabilities())
     if args.format == "json":
@@ -738,6 +814,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _handle_validate(parsed_args)
         if parsed_args.command == "diagnose":
             return _handle_diagnose(parsed_args)
+        if parsed_args.command == "detect":
+            return _handle_detect(parsed_args)
         if parsed_args.command == "capabilities":
             return _handle_capabilities(parsed_args)
     except UnsupportedSchemaVersionError as exc:

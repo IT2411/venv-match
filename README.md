@@ -1,112 +1,108 @@
 # Venv Match
 
-**Capture an environment. Compare it with another. Recreate what you need.**
+**Capture any environment. Compare it with another. Diagnose, validate, and recreate with confidence.**
 
-Venv Match (`venv-match`) is a zero-dependency Python environment comparison, diagnostic, and recreation library designed to help developers investigate why the same Python application behaves differently across machines, virtual environments, or CI executions.
+Venv Match (`venv-match`) is a typed, security-hardened, zero-dependency core environment intelligence, comparison, diagnostics, and recreation library & CLI—built first-class for Python virtual environments and extensible across polyglot workspaces (**Conda/Mamba, Node.js, Rust, Go, Ruby, JVM, Nix, and Containers**).
 
-## Features
+## Key Features
 
-- **Structured Snapshots:** Captures Python runtime details, installed distributions (PEP 503 normalized), OS/platform info, runtime context, and allowlisted environment variables into portable, versioned JSON files.
-- **Deterministic Comparison:** Identifies `added`, `removed`, `changed`, and `unknown` (uncollected) fields without false removals.
-- **Environment Recreation & Export:** Recreate a virtual environment directly from a snapshot (`venv-match create`) or export pinned `requirements.txt` files (`venv-match export`).
-- **Transparent Diagnostics:** Prioritizes differences (`critical`, `high`, `medium`, `low`) with neutral, actionable explanations.
-- **Privacy by Default:** Never collects arbitrary environment variables, hostnames, or usernames by default; excludes and redacts secret-like variable names (`TOKEN`, `SECRET`, `PASSWORD`, `API_KEY`, etc.).
-- **CI-Ready CLI & Python API:** Supports human-readable terminal output, machine-readable JSON reports, `--ignore` paths, `--min-severity` thresholds, and stable exit codes.
+- **Zero-Dependency Core + Optional `[project]` Extra:** `pip install venv-match` uses only the Python standard library (`>=3.10`). Add `pip install "venv-match[project]"` for static PEP 440/508 project manifest diagnostics.
+- **In-Process & External Python Capture (`FR-01`):** Snapshot the current interpreter or probe any external `.venv` via isolated `python -I` without installing `venv-match` inside it.
+- **Deterministic Comparison & Schema `1.1` Extensions (`FR-04`):** Detect `added`, `removed`, `changed`, and `unknown` drift across core sections and namespaced tool extensions (`extensions.<namespace>.*`).
+- **Multi-Phase `InstallPlan` & Custom Wheel Index Routing (`FR-02`):** Create or update virtual environments using ordered phases, custom HTTPS wheel indexes, phase locking (`lock_earlier_phases=True`), `pip`/`uv`/`auto` backends, strict argument/URL validation, and rollback cleanup.
+- **Static Project Diagnostics (`FR-03`, `[project]` extra):** Statically parse `pyproject.toml` (PEP 621 & Poetry), `requirements.txt` (path-traversal & cycle safe), `setup.cfg`, and `setup.py` (AST-only, zero execution) against a snapshot and optional `external_constraints`.
+- **Explicit Environment Validation (`FR-05`):** Verify interpreter boot, expected package versions, `pip check` consistency, and isolated (`-I`) import smoke checks.
+- **Universal Polyglot Workspace Providers (`v0.5.0`):** Detect, capture, and diff **Python, Conda/Mamba, Node.js, Rust, Go, Ruby, JVM, and Nix/Docker/Devcontainer** environments in a single unified Schema `1.1` snapshot.
+- **Privacy & Security by Default:** Allowlist-only environment variable capture, recursive secret-key redaction (`TOKEN`, `SECRET`, `PASSWORD`, `API_KEY`, etc.), 10 MiB untrusted snapshot size guard, and atomic file writes.
 
 ## Installation
 
 ~~~~bash
+# Zero-dependency core (Python 3.10+)
 pip install venv-match
-~~~~
 
-Supported Python versions: **3.10, 3.11, 3.12**.
+# With static project manifest diagnostics (packaging + tomli on Python 3.10)
+pip install "venv-match[project]"
+~~~~
 
 ## Quickstart (CLI)
 
-Capture a baseline snapshot:
-
 ~~~~bash
+# Capture current or external Python virtual environment
 venv-match capture --output baseline.json --env TZ --env LANG
-~~~~
+venv-match capture --target-env ./.venv --output ext-snap.json
 
-Inspect a snapshot:
+# Detect & capture a polyglot workspace (Python, Node, Rust, Go, Conda, Docker, etc.)
+venv-match detect .
+venv-match capture --workspace . --output workspace.json
 
-~~~~bash
+# Inspect and compare snapshots (text or JSON)
 venv-match inspect baseline.json
-~~~~
+venv-match compare baseline.json current.json --min-severity medium
 
-Compare two snapshots:
-
-~~~~bash
-venv-match compare baseline.json current.json
-~~~~
-
-Export pinned `requirements.txt` from a snapshot:
-
-~~~~bash
+# Export requirements or recreate a virtual environment (from snapshot or multi-phase plan)
 venv-match export baseline.json --output requirements.txt
-~~~~
-
-Recreate a virtual environment from a snapshot:
-
-~~~~bash
-venv-match create baseline.json --target .venv-recreated
-~~~~
-
-Preview recreation without modifying disk:
-
-~~~~bash
 venv-match create baseline.json --target .venv-recreated --dry-run
-~~~~
+venv-match create --plan install-plan.json --target .venv --dry-run
+venv-match install --env ./.venv --plan install-plan.json --dry-run
 
-Use in CI with severity thresholds and ignored paths:
-
-~~~~bash
-venv-match compare baseline.json current.json \
-  --format json \
-  --min-severity medium \
-  --ignore sections.runtime.working_directory
+# Validate an environment & diagnose project manifests
+venv-match validate ./.venv --check-deps --verify-import json --format json
+venv-match diagnose . --env ./.venv --format json
+venv-match capabilities --format json
 ~~~~
 
 ## Quickstart (Python API)
 
 ~~~~python
 from venv_match import (
+    CaptureConfig,
+    InstallPhase,
+    InstallPlan,
     capture,
+    capture_workspace,
     compare,
     create_venv,
-    export_requirements,
-    load_snapshot,
+    detect_environments,
+    validate_venv,
 )
 
-baseline = capture()
-baseline.save("baseline.json", overwrite=True)
+# External read-only capture (no venv-match needed in target .venv)
+snap = capture(CaptureConfig(target_env="./.venv"))
 
-loaded = load_snapshot("baseline.json")
-current = capture()
+# Polyglot workspace detection and capture
+envs = detect_environments(".")
+ws_snap = capture_workspace(".")
 
-report = compare(loaded, current)
-print(report.has_differences)
-print(report.summary())
+# Multi-phase InstallPlan with custom wheel index & phase locking
+plan = InstallPlan(
+    phases=(
+        InstallPhase(
+            name="custom-wheels",
+            packages=("torch==2.6.0+rocm6.2",),
+            index_url="https://download.pytorch.org/whl/rocm6.2",
+        ),
+        InstallPhase(name="app-deps", packages=("numpy>=1.26,<3.0",)),
+    ),
+    installer="auto",
+    lock_earlier_phases=True,
+)
+preview = create_venv(plan, ".venv-new", dry_run=True)
 
-# Export requirements list
-reqs = export_requirements(loaded)
-
-# Dry-run creating a virtual environment from the snapshot
-result = create_venv(loaded, ".venv-recreated", dry_run=True)
-print(result.installed_packages)
+# Explicit health & import validation
+health = validate_venv("./.venv", verify_imports=("json",))
 ~~~~
 
 ## Exit Codes
 
 | Exit Code | Meaning |
 |---|---|
-| `0` | Command succeeded and no configured failure condition was met. |
-| `1` | Comparison completed and met the configured `--fail-on-diff` or `--min-severity` policy. |
-| `2` | Invalid command-line arguments or usage. |
-| `3` | Snapshot could not be loaded or parsed. |
-| `4` | Required collection, venv creation, or filesystem operation failed (including overwrite protection). |
-| `5` | Unsupported schema version or incompatible snapshots. |
+| `0` | Success (no threshold-exceeding diffs, diagnostic errors, or validation failures). |
+| `1` | Differences met threshold (`compare`), or diagnostic/validation failure (`diagnose`, `validate`). |
+| `2` | Invalid CLI arguments, invalid `--ignore` path, invalid URL/config, or missing `[project]` extra. |
+| `3` | Snapshot, manifest, or plan load/parse/size-limit error. |
+| `4` | Collection, probe/subprocess timeout, venv creation, or package installation error. |
+| `5` | Unsupported snapshot schema version. |
 
 ## License
 

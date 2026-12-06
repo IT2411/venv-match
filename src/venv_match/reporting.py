@@ -368,3 +368,27 @@ def format_project_diagnosis_text(report: Any) -> str:
     else:
         lines.append("No project dependency issues detected.")
     return "\n".join(lines) + "\n"
+
+
+def format_detections_text(detections: tuple[Any, ...], workspace_path: str) -> str:
+    """Format workspace environment detections into a readable terminal summary."""
+    detected = [d for d in detections if d.detected]
+    lines: list[str] = [
+        "Venv Match Workspace Environment Detection",
+        "==========================================",
+        f"Workspace: {workspace_path}",
+        f"Detected:  {len(detected)} of {len(detections)} ecosystem(s)",
+    ]
+    if detected:
+        lines.append("")
+        lines.append("Detected Ecosystems:")
+        for det in detected:
+            mgr = f" (manager: {det.runtime_manager})" if det.runtime_manager else ""
+            lines.append(f"  - {det.ecosystem}: {det.display_name}{mgr}")
+            if det.env_path:
+                lines.append(f"    Env path: {det.env_path}")
+            if det.markers_found:
+                lines.append(f"    Markers:  {', '.join(det.markers_found)}")
+    else:
+        lines.append("No supported ecosystem markers or virtual environments detected.")
+    return "\n".join(lines) + "\n"

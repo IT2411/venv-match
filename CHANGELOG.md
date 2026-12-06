@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.5.0] - 2026-04-06
+
+### Added
+
+- **Universal Polyglot Environment Provider Framework (Track 2):**
+  - Added `EnvProvider` protocol, `ProviderDetection`, `ProviderSnapshot`, `ProviderRegistry`, `default_registry`, `detect_environments()`, and `capture_workspace()`.
+  - Added 8 zero-dependency, read-only built-in ecosystem providers: `PythonVenvProvider` (`python_env`), `CondaProvider` (`conda`), `NodeProvider` (`node`), `RustProvider` (`rust`), `GoProvider` (`go`), `RubyProvider` (`ruby`), `JvmProvider` (`jvm`), and `ContainerAndNixProvider` (`container`).
+  - Added `venv-match detect [PATH]` and `venv-match capture --workspace PATH` CLI commands producing unified, diffable Schema `1.1` snapshots across polyglot repositories.
+  - Added `"workspace_providers"` capability to `CAPABILITIES`.
+
 ## [0.4.0] - 2026-04-06
 
 ### Added

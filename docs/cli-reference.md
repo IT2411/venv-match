@@ -10,7 +10,7 @@ venv-match [--version] [--help] <command> [options]
 
 ### `venv-match capture`
 
-Captures the current Python runtime environment and writes a validated JSON snapshot.
+Captures the current interpreter, an external virtual environment, or an entire polyglot workspace into a validated JSON snapshot.
 
 ~~~~bash
 venv-match capture --output baseline.json [options]
@@ -18,28 +18,35 @@ venv-match capture --output baseline.json [options]
 
 **Options:**
 - `--output PATH`, `-o PATH` (required): Output snapshot JSON file path.
-- `--include-packages` / `--no-packages`: Enable or disable package collection (enabled by default).
-- `--env NAME`: Allowlist an environment variable name for collection (repeatable).
-- `--env-values`: Opt in to recording values for allowlisted non-secret environment variables. Emits a privacy warning to `stderr`.
+- `--target-env PATH`: Probe an external virtual environment via isolated `python -I`.
+- `--python PATH`: Probe an explicit external Python interpreter executable.
+- `--probe-timeout SECONDS`: External probe timeout (default: `30.0`).
+- `--workspace PATH`: Capture all detected polyglot environments in `PATH` into Schema `1.1` `extensions`.
+- `--ecosystem SLUG`: Limit `--workspace` capture to specific provider(s) (repeatable).
+- `--include-packages` / `--no-packages`: Enable or disable Python package collection.
+- `--env NAME`: Allowlist an environment variable name (repeatable).
+- `--env-values`: Opt in to recording values for allowlisted non-secret env vars.
 - `--overwrite`: Permit overwriting an existing output file.
+
+### `venv-match detect`
+
+Scans a workspace directory for supported virtual/runtime environments (`python_env`, `conda`, `node`, `rust`, `go`, `ruby`, `jvm`, `container`).
+
+~~~~bash
+venv-match detect [PATH] [--ecosystem SLUG ...] [--format text|json]
+~~~~
 
 ### `venv-match compare`
 
-Compares two snapshot files and prints a human-readable or JSON report.
+Compares two snapshots (Schema `1.0` or `1.1`) across core sections and `extensions`.
 
 ~~~~bash
-venv-match compare baseline.json current.json [options]
+venv-match compare baseline.json current.json [--format text|json] [--fail-on-diff] [--min-severity low|medium|high|critical] [--ignore PATH ...]
 ~~~~
-
-**Options:**
-- `--format text|json`: Output format (`text` by default).
-- `--fail-on-diff`: Exit with code `1` if any non-ignored difference is found.
-- `--min-severity low|medium|high|critical`: Exit with code `1` if any non-ignored difference meets or exceeds the specified severity.
-- `--ignore PATH`: Exclude an exact field path (e.g., `sections.runtime.working_directory` or `sections.packages.numpy`) from comparison (repeatable).
 
 ### `venv-match inspect`
 
-Displays snapshot metadata, completed sections, and a formatted environment summary.
+Displays snapshot metadata, completed sections, packages, and redacted extensions.
 
 ~~~~bash
 venv-match inspect baseline.json
@@ -47,39 +54,49 @@ venv-match inspect baseline.json
 
 ### `venv-match export`
 
-Exports pinned package requirements (`package==version`) from a snapshot file.
+Exports pinned `package==version` requirements from a snapshot.
 
 ~~~~bash
-venv-match export baseline.json [options]
+venv-match export baseline.json [--output requirements.txt] [--include-build-tools] [--overwrite]
 ~~~~
-
-**Options:**
-- `--output PATH`, `-o PATH`: Write exported requirements to a file (prints to `stdout` if omitted).
-- `--include-build-tools`: Include `pip`, `setuptools`, and `wheel` in the exported requirements (excluded by default).
-- `--overwrite`: Permit overwriting an existing output file.
 
 ### `venv-match create`
 
-Creates a virtual environment and installs pinned packages recorded in a snapshot file.
+Creates a virtual environment from either a snapshot or a multi-phase `InstallPlan` JSON file.
 
 ~~~~bash
-venv-match create baseline.json [options]
+venv-match create baseline.json --target .venv [--python PATH] [--include-build-tools] [--overwrite] [--dry-run] [--format text|json]
+venv-match create --plan install-plan.json --target .venv [--python PATH] [--overwrite] [--dry-run] [--format text|json]
 ~~~~
 
-**Options:**
-- `--target PATH`, `-t PATH`: Target directory for the new virtual environment (default: `.venv`).
-- `--python PATH`, `-p PATH`: Python interpreter executable to use (defaults to the current interpreter).
-- `--include-build-tools`: Also install `pip`, `setuptools`, and `wheel` versions from the snapshot.
-- `--overwrite`: Permit replacing an existing target directory.
-- `--dry-run`: Preview virtual environment creation and package installation without modifying disk.
+### `venv-match install`
 
-## Exit Codes
+Executes a multi-phase `InstallPlan` against an existing virtual environment.
 
-| Exit Code | Meaning |
-|---|---|
-| `0` | Command succeeded and no configured failure condition was met. |
-| `1` | Comparison completed and met the configured `--fail-on-diff` or `--min-severity` threshold. |
-| `2` | Invalid command-line arguments or usage. |
-| `3` | Snapshot file could not be loaded, parsed, or validated (or required `packages` section is missing). |
-| `4` | Required environment collection, virtual environment creation, or filesystem write operation failed (including overwrite protection). |
-| `5` | Unsupported snapshot `schema_version`. |
+~~~~bash
+venv-match install --env ./.venv --plan install-plan.json [--dry-run] [--format text|json]
+~~~~
+
+### `venv-match validate`
+
+Validates an existing virtual environment's interpreter, `pip check` consistency, and explicit isolated imports.
+
+~~~~bash
+venv-match validate ./.venv [--expected-python PREFIX] [--check-deps|--no-check-deps] [--verify-import MODULE ...] [--timeout SECONDS] [--format text|json]
+~~~~
+
+### `venv-match diagnose`
+
+Statically diagnoses project manifests (`pyproject.toml`, `requirements.txt`, `setup.cfg`, `setup.py`) against a snapshot or environment (requires `venv-match[project]`).
+
+~~~~bash
+venv-match diagnose PROJECT_PATH [--env PATH | --snapshot FILE] [--group NAME ...] [--constraint SPEC ...] [--target-python VER] [--target-platform OS] [--format text|json]
+~~~~
+
+### `venv-match capabilities`
+
+Prints machine-readable API version and supported capabilities.
+
+~~~~bash
+venv-match capabilities [--format text|json]
+~~~~
