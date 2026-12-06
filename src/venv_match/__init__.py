@@ -28,6 +28,14 @@ from venv_match.exceptions import (
     VenvCreationError,
     VenvMatchError,
 )
+from venv_match.install_plan import (
+    InstallPhase,
+    InstallPlan,
+    PhaseExecutionResult,
+    VenvActionResult,
+    install_packages,
+    load_install_plan,
+)
 from venv_match.recreate import CreateVenvResult, create_venv, export_requirements
 from venv_match.snapshot import PACKAGE_VERSION, Snapshot, capture, load_snapshot
 
@@ -43,11 +51,17 @@ __all__ = [
     "ComparisonReport",
     "CreateVenvResult",
     "Difference",
+    "InstallPhase",
+    "InstallPlan",
+    "PhaseExecutionResult",
     "Snapshot",
+    "VenvActionResult",
     "capture",
     "compare",
     "create_venv",
     "export_requirements",
+    "install_packages",
+    "load_install_plan",
     "load_snapshot",
     "VenvMatchError",
     "SnapshotError",
