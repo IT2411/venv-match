@@ -1,4 +1,4 @@
-"""Venv Match — Python environment comparison, diagnostics, and recreation library."""
+"""Venv Match — Universal environment comparison, diagnostics, and recreation library."""
 
 from venv_match.capabilities import (
     API_VERSION,
@@ -45,6 +45,15 @@ from venv_match.project import (
     diagnose_project,
     inspect_project,
 )
+from venv_match.providers import (
+    EnvProvider,
+    ProviderDetection,
+    ProviderRegistry,
+    ProviderSnapshot,
+    capture_workspace,
+    default_registry,
+    detect_environments,
+)
 from venv_match.recreate import CreateVenvResult, create_venv, export_requirements
 from venv_match.snapshot import PACKAGE_VERSION, Snapshot, capture, load_snapshot
 from venv_match.validate import ValidationIssue, ValidationResult, validate_venv
@@ -63,19 +72,26 @@ __all__ = [
     "DiagnosticFinding",
     "DiagnosticReport",
     "Difference",
+    "EnvProvider",
     "InstallPhase",
     "InstallPlan",
     "ManifestEntry",
     "ManifestWarning",
     "PhaseExecutionResult",
     "ProjectManifest",
+    "ProviderDetection",
+    "ProviderRegistry",
+    "ProviderSnapshot",
     "Snapshot",
     "ValidationIssue",
     "ValidationResult",
     "VenvActionResult",
     "capture",
+    "capture_workspace",
     "compare",
     "create_venv",
+    "default_registry",
+    "detect_environments",
     "diagnose_project",
     "export_requirements",
     "inspect_project",

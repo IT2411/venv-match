@@ -89,4 +89,4 @@ def test_exception_code_and_details_serialization() -> None:
     custom = VenvMatchError("Custom", code="VM_CUSTOM", details={"k": 1})
     assert custom.code == "VM_CUSTOM"
     assert custom.details == {"k": 1}
-    assert venv_match.__version__ == "0.4.0"
+    assert venv_match.__version__ == "0.5.0"

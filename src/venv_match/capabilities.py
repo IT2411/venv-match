@@ -12,6 +12,7 @@ _CORE_CAPABILITIES: frozenset[str] = frozenset(
         "index_routing",
         "snapshot_extensions",
         "venv_validation",
+        "workspace_providers",
     }
 )
 
