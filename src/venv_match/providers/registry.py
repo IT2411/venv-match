@@ -7,7 +7,14 @@ from typing import Any
 from venv_match.config import CaptureConfig
 from venv_match.exceptions import CollectionError
 from venv_match.providers.base import EnvProvider, ProviderDetection, ProviderSnapshot
+from venv_match.providers.conda_provider import CondaProvider
+from venv_match.providers.container_provider import ContainerAndNixProvider
+from venv_match.providers.go_provider import GoProvider
+from venv_match.providers.jvm_provider import JvmProvider
+from venv_match.providers.node_provider import NodeProvider
 from venv_match.providers.python_provider import PythonVenvProvider
+from venv_match.providers.ruby_provider import RubyProvider
+from venv_match.providers.rust_provider import RustProvider
 from venv_match.schema import EXTENSION_NAMESPACE_RE
 from venv_match.snapshot import Snapshot, capture
 
@@ -142,6 +149,13 @@ def build_default_registry() -> ProviderRegistry:
     """Create a ProviderRegistry populated with all built-in ecosystem providers."""
     reg = ProviderRegistry()
     reg.register(PythonVenvProvider())
+    reg.register(CondaProvider())
+    reg.register(NodeProvider())
+    reg.register(RustProvider())
+    reg.register(GoProvider())
+    reg.register(RubyProvider())
+    reg.register(JvmProvider())
+    reg.register(ContainerAndNixProvider())
     return reg
 
 
